@@ -2,7 +2,9 @@
 
 **Minimalist system monitor & launcher for Windows.**
 
-![deluxeZ Screenshot](screenshot.png)
+![deluxeZ demo](demo.gif)
+
+<sub>Prefer a still image? [Open screenshot.png](screenshot.png)</sub>
 
 ![Version](https://img.shields.io/badge/version-1.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
