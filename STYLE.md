@@ -6,7 +6,7 @@ All painting lives in `ui.py` and uses QPainter only.
 ## Window
 
 - Frameless tool window, always on top, translucent background.
-- Collapsed capsule 260×48 (pill, radius 24); expanded panel 260×482, radius 24.
+- Collapsed capsule 260×48 (pill, radius 24); expanded panel 260×506, radius 24.
 - High-DPI: antialiasing + text antialiasing + smooth pixmap transform on
   every paint; shell icons fetched at 256 px and downscaled, never upscaled.
 
@@ -44,8 +44,8 @@ All painting lives in `ui.py` and uses QPainter only.
 
 ## Layout grid (expanded, px from panel top)
 
-- Metrics 38 (+24/row) · apps 144 · quick access 224 (+24/row, 5 rows) ·
-  disk bar 352 / disk text 362 · mic row 378 · divider 398 · menu 403 (+18/row).
+- Metrics 38 (+24/row) · apps 144 · quick access 224 (+24/row, 6 rows) ·
+  disk bar 376 / disk text 386 · mic row 402 · divider 422 · menu 427 (+18/row).
 - Side margins 18 px; hover/press highlights extend 6 px beyond the text.
 
 ## Rules for new rows and sections

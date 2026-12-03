@@ -27,6 +27,7 @@ CONSENT_KEY = (
 # Win32: горячая клавиша.
 WM_HOTKEY = 0x0312
 VK_M = 0x4D
+VK_T = 0x54
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
 MOD_NOREPEAT = 0x4000          # иначе автоповтор при удержании дёргает тумблер

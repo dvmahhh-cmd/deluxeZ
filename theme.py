@@ -48,7 +48,7 @@ ACCENT = "#e8e8ea"
 COLLAPSED_WIDTH = 260
 COLLAPSED_HEIGHT = 48
 EXPANDED_WIDTH = 260
-EXPANDED_HEIGHT = 482
+EXPANDED_HEIGHT = 506
 
 # Радиус скругления: для pill — половина высоты, для развёрнутого — 24.
 COLLAPSED_RADIUS = COLLAPSED_HEIGHT // 2   # = 24
@@ -130,6 +130,25 @@ MIC_TOGGLE_MS = 180
 
 # Опрос ConsentStore, мс.
 MIC_POLL_MS = 1000
+
+# ---------------------------------------------------------------------------
+#  Zdelux Terminal (v1.1)
+# ---------------------------------------------------------------------------
+# Отдельное плавающее окно: графит, моноширина, фиолетовый промпт.
+TERM_BG = "#1e1e24"          # фон окна и поля вывода
+TERM_HEADER_BG = "#26262c"   # шапка чуть светлее фона
+TERM_HEADER_HOVER = "#34343c"  # подсветка кнопок шапки
+TERM_DIVIDER = "#2e2e36"     # линия между шапкой и выводом
+TERM_TEXT = "#e0e0e0"        # основной текст вывода
+TERM_TEXT_MUTED = "#8f8f98"  # приглушённый (глифы кнопок)
+TERM_PROMPT = "#a78bfa"      # фиолетовый акцент: промпт «❯»
+TERM_ERROR = "#ef4444"       # stderr и коды возврата
+TERM_FONT_FAMILIES = ("JetBrains Mono", "Consolas")
+TERM_FONT_SIZE = 13          # px, моноширинный
+TERM_HEADER_H = 32           # кастомная шапка для перетаскивания
+TERM_WIDTH = 640
+TERM_HEIGHT = 420
+TERM_HISTORY_MAX = 50        # сколько команд держать в settings.ini
 
 # Кого показывать. OBS/диктофон не должны раскрывать секцию.
 # max-service.exe — реальный бинарник MAX на этой машине.

@@ -26,6 +26,9 @@ def settings_path() -> str:
 # Сколько приложений влезает в ряд 260 px при минимальной иконке 24 px.
 MAX_FAVORITES = 6
 
+# Сколько команд терминала хранить в settings.ini.
+MAX_TERM_HISTORY = 50
+
 
 def normalize_time(value: str) -> str | None:
     """Привести ручное время к «HH:mm».
@@ -53,6 +56,8 @@ class Settings:
     favorites: list[str] = field(default_factory=list)   # пути к приложениям
     custom_time: str = ""      # ручное время «HH:mm»; пусто — системное
     mic_muted: bool = False    # последнее состояние мьюта микрофона
+    # История команд Zdelux Terminal (последняя — самая свежая).
+    terminal_history: list[str] = field(default_factory=list)
 
     @staticmethod
     def load() -> "Settings":
@@ -84,6 +89,10 @@ class Settings:
                         s.mic_muted = value.strip().lower() in (
                             "1", "true", "yes", "on"
                         )
+                    elif key == "term_history":
+                        # История терминала: одна команда на строку файла.
+                        if value:
+                            s.terminal_history.append(value)
                     elif key == "app":
                         s.add_favorite(value, save=False)
         except (OSError, UnicodeDecodeError):
@@ -118,6 +127,16 @@ class Settings:
             del self.favorites[index]
             self.save()
 
+    def save_terminal_history(self, history: list[str]) -> None:
+        """Запомнить историю команд терминала и сразу сохранить на диск.
+
+        Пустые строки отбрасываются, хвост обрезается до MAX_TERM_HISTORY.
+        """
+        trimmed = [cmd for cmd in history if cmd.strip()][-MAX_TERM_HISTORY:]
+        if trimmed != self.terminal_history:
+            self.terminal_history = trimmed
+        self.save()
+
     def save(self) -> None:
         """Тихо сохраняет; при ошибке записи ничего не ломает."""
         try:
@@ -137,6 +156,7 @@ class Settings:
             ]
             if self.custom_time:
                 lines.append(f"custom_time={self.custom_time}")
+            lines.extend(f"term_history={cmd}" for cmd in self.terminal_history)
             lines.extend(f"app={path}" for path in self.favorites)
             text = "\r\n".join(lines) + "\r\n"
             with open(settings_path(), "w", encoding="utf-8", newline="") as fh:

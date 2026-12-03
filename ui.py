@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 import theme as T
-from microphone import GlobalHotkey, MicController, MicWatcher
+from microphone import GlobalHotkey, MicController, MicWatcher, VK_T
 from metrics import Sampler
 from settings import (
     MAX_FAVORITES,
@@ -61,6 +61,11 @@ from settings import (
     is_autostart_enabled,
     normalize_time,
     set_autostart,
+)
+from zdelux_terminal import (
+    TERMINAL_TARGET,
+    ZdeluxTerminalWindow,
+    paint_terminal_glyph,
 )
 
 
@@ -77,6 +82,8 @@ QUICK_ITEMS: tuple[tuple[str, str], ...] = (
     ("Диспетчер задач", os.path.join(
         os.environ.get("SystemRoot", r"C:\Windows"), "System32", "Taskmgr.exe",
     )),
+    # Не путь, а команда показать окно Zdelux Terminal (Ctrl+Alt+T).
+    ("Терминал", TERMINAL_TARGET),
 )
 
 
@@ -242,8 +249,8 @@ class _TimeLineEdit(QLineEdit):
 
 class Island(QWidget):
     # Геометрия развёрнутой панели (внутренние координаты, px).
-    MIC_ROW_TOP = 378           # постоянная строка микрофона над меню
-    MENU_TOP = 403              # меню ниже строки микрофона и разделителя
+    MIC_ROW_TOP = 402           # постоянная строка микрофона над меню
+    MENU_TOP = 427              # меню ниже строки микрофона и разделителя
     MENU_ROW_H = 18
     METRICS_TOP = 38
     METRIC_ROW_H = 24
@@ -254,9 +261,9 @@ class Island(QWidget):
     QUICK_CAPTION_TOP = 208     # заголовок «Быстрый доступ»
     QUICK_TOP = 224             # первая строка быстрых путей
     QUICK_ROW_H = 24
-    DISK_TOP = 352              # полоса заполненности диска
-    DISK_TEXT_TOP = 362         # подпись «… ГБ свободно / … ГБ»
-    MENU_DIVIDER_TOP = 398      # разделитель над меню, под строкой микрофона
+    DISK_TOP = 376              # полоса заполненности диска
+    DISK_TEXT_TOP = 386         # подпись «… ГБ свободно / … ГБ»
+    MENU_DIVIDER_TOP = 422      # разделитель над меню, под строкой микрофона
 
     def __init__(self, sampler: Sampler) -> None:
         super().__init__(None)
@@ -298,6 +305,7 @@ class Island(QWidget):
         self._modal_open = False       # открыт диалог выбора файла
         self._menu_open = False        # открыто контекстное меню
         self._icons = _IconCache()
+        self._term_icons: dict[tuple[int, float], QPixmap] = {}  # глиф терминала
         self._names: dict[str, str] = {}
 
         # --- диск C: ---
@@ -374,9 +382,16 @@ class Island(QWidget):
         self._poll_microphone()
 
         self.hotkey = GlobalHotkey(self._toggle_mute_hotkey)
+        # Ctrl+Alt+T — показать/скрыть окно терминала. Отдельный id и VK,
+        # фильтр тот же: оба хоткея приходят WM_HOTKEY в цикл Qt.
+        self.term_hotkey = GlobalHotkey(
+            self._toggle_terminal_hotkey, hotkey_id=0xB002, vk=VK_T
+        )
+        self._terminal: ZdeluxTerminalWindow | None = None
         app = QApplication.instance()
         if app is not None:
             app.installNativeEventFilter(self.hotkey)
+            app.installNativeEventFilter(self.term_hotkey)
             app.aboutToQuit.connect(self._release_microphone)
 
         self.anim = QVariantAnimation(self)
@@ -564,8 +579,13 @@ class Island(QWidget):
     def _open_quick(self, index: int) -> None:
         if not (0 <= index < len(QUICK_ITEMS)):
             return
+        target = QUICK_ITEMS[index][1]
+        if target == TERMINAL_TARGET:
+            # Строка «Терминал» открывает плавающее окно, а не путь.
+            self._toggle_terminal()
+            return
         try:
-            os.startfile(QUICK_ITEMS[index][1])
+            os.startfile(target)
         except OSError:
             pass
 
@@ -658,8 +678,20 @@ class Island(QWidget):
     def _toggle_mute_hotkey(self) -> None:
         self._set_muted(not self.mic_muted)
 
+    def _toggle_terminal(self) -> None:
+        """Окно терминала создаётся при первом открытии и дальше переиспользуется."""
+        if self._terminal is None:
+            self._terminal = ZdeluxTerminalWindow(self.settings)
+        self._terminal.toggle()
+
+    def _toggle_terminal_hotkey(self) -> None:
+        self._toggle_terminal()
+
     def _release_microphone(self) -> None:
         self.hotkey.close()
+        self.term_hotkey.close()
+        if self._terminal is not None:
+            self._terminal.shutdown()
 
     def _draw_mic_glyph(
         self,
@@ -1640,8 +1672,27 @@ class Island(QWidget):
             QPointF(center.x(), center.y() + arm),
         )
 
+    def _terminal_icon(self, box: int, dpr: float) -> QPixmap:
+        """Иконка строки «Терминал»: рисуем глиф QPainter, кэш по (box, dpr)."""
+        key = (box, round(dpr, 3))
+        cached = self._term_icons.get(key)
+        if cached is not None:
+            return cached
+        side = max(1, int(round(box * dpr)))
+        pixmap = QPixmap(side, side)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.scale(dpr, dpr)
+        paint_terminal_glyph(
+            painter, QRectF(0.0, 0.0, float(box), float(box)), T.TEXT_PRIMARY
+        )
+        painter.end()
+        self._term_icons[key] = pixmap
+        return pixmap
+
     def _draw_quick(self, painter: QPainter, left: int, inner: int) -> None:
-        """Заголовок и четыре строки быстрых путей."""
+        """Заголовок и строки быстрого доступа (пути, диспетчер, терминал)."""
         painter.setFont(
             font(
                 T.FONT_SIZE_SMALL,
@@ -1661,12 +1712,14 @@ class Island(QWidget):
         folder = self._icons.folder(int(box), dpr)
 
         for index, (label, target) in enumerate(QUICK_ITEMS):
-            # У exe-строк (диспетчер задач) своя иконка, у путей — папка.
-            icon = (
-                self._icons.pixmap(target, int(box), dpr)
-                if target.lower().endswith(".exe")
-                else folder
-            )
+            # Три вида иконок: терминал рисуем сами (QPainter), у exe-строк
+            # (диспетчер задач) иконка из файла, у путей — папка.
+            if target == TERMINAL_TARGET:
+                icon = self._terminal_icon(int(box), dpr)
+            elif target.lower().endswith(".exe"):
+                icon = self._icons.pixmap(target, int(box), dpr)
+            else:
+                icon = folder
             top = self.QUICK_TOP + index * self.QUICK_ROW_H
             progress = self._press_factor(("quick", index))
             hovered = index == self.hover_quick
