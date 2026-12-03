@@ -12,6 +12,8 @@ ENV/
 # PyInstaller
 build/
 dist/
+build_v11/
+dist_v11/
 *.spec
 
 # Local settings and logs
