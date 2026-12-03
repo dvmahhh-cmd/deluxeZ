@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 import theme as T
+from microphone import GlobalHotkey, MicController, MicWatcher
 from metrics import Sampler
 from settings import (
     MAX_FAVORITES,
@@ -72,6 +73,10 @@ QUICK_ITEMS: tuple[tuple[str, str], ...] = (
     ("Рабочий стол", os.path.expanduser("~\\Desktop")),
     ("Загрузки", os.path.expanduser("~\\Downloads")),
     ("Документы", os.path.expanduser("~\\Documents")),
+    # Системная утилита: путь собираем от SystemRoot, иконку берём из exe.
+    ("Диспетчер задач", os.path.join(
+        os.environ.get("SystemRoot", r"C:\Windows"), "System32", "Taskmgr.exe",
+    )),
 )
 
 
@@ -237,7 +242,8 @@ class _TimeLineEdit(QLineEdit):
 
 class Island(QWidget):
     # Геометрия развёрнутой панели (внутренние координаты, px).
-    MENU_TOP = 361
+    MIC_ROW_TOP = 378           # постоянная строка микрофона над меню
+    MENU_TOP = 403              # меню ниже строки микрофона и разделителя
     MENU_ROW_H = 18
     METRICS_TOP = 38
     METRIC_ROW_H = 24
@@ -248,9 +254,9 @@ class Island(QWidget):
     QUICK_CAPTION_TOP = 208     # заголовок «Быстрый доступ»
     QUICK_TOP = 224             # первая строка быстрых путей
     QUICK_ROW_H = 24
-    DISK_TOP = 328              # полоса заполненности диска
-    DISK_TEXT_TOP = 338         # подпись «… ГБ свободно / … ГБ»
-    MENU_DIVIDER_TOP = 356      # разделитель над меню
+    DISK_TOP = 352              # полоса заполненности диска
+    DISK_TEXT_TOP = 362         # подпись «… ГБ свободно / … ГБ»
+    MENU_DIVIDER_TOP = 398      # разделитель над меню, под строкой микрофона
 
     def __init__(self, sampler: Sampler) -> None:
         super().__init__(None)
@@ -282,6 +288,7 @@ class Island(QWidget):
         self.hover_quick = -1          # строка «Быстрого доступа» под курсором
         self.hover_disk = False        # курсор на индикаторе диска
         self.hover_gear = False        # курсор на шестерёнке ручного времени
+        self.hover_mic_toggle = False  # курсор на тумблере микрофона
         self._cursor_pointer = False
         self._dragging = False
         self._drag_offset = QPoint()
@@ -314,6 +321,26 @@ class Island(QWidget):
         # --- автозапуск ---
         self.autostart = is_autostart_enabled()
 
+        # --- микрофон (v1.1) ---
+        self.mic = MicController()
+        self.mic_watcher = MicWatcher(T.MIC_WHITELIST)
+        self.mic_holder: str | None = None    # exe, который держит микрофон
+        self._mic_toggle = 0.0                # позиция шарика: 0 = выкл, 1 = вкл
+
+        # Реальное состояние системы главнее сохранённого в settings.ini.
+        saved_muted = bool(self.settings.mic_muted)
+        system_muted = self.mic.get_muted()
+        if system_muted is not None:
+            self.settings.mic_muted = system_muted
+            if system_muted != saved_muted:
+                self.settings.save()
+        self.mic_muted = bool(self.settings.mic_muted)
+        self._mic_toggle = 0.0 if self.mic_muted else 1.0
+
+        self._toggle_anim = QPropertyAnimation(self, b"micToggle", self)
+        self._toggle_anim.setDuration(T.MIC_TOGGLE_MS)
+        self._toggle_anim.setEasingCurve(QEasingCurve.Type.OutBack)
+
         # --- таймеры ---
         self.sample_timer = QTimer(self)
         self.sample_timer.setInterval(self.settings.interval)
@@ -338,6 +365,19 @@ class Island(QWidget):
         self.clock_timer.setInterval(60000)
         self.clock_timer.timeout.connect(self._update_clock)
         self._apply_custom_time(self.settings.custom_time, save=False)
+
+        # Микрофон: отдельный опрос ConsentStore раз в секунду + хоткей.
+        self.mic_timer = QTimer(self)
+        self.mic_timer.setInterval(T.MIC_POLL_MS)
+        self.mic_timer.timeout.connect(self._poll_microphone)
+        self.mic_timer.start()
+        self._poll_microphone()
+
+        self.hotkey = GlobalHotkey(self._toggle_mute_hotkey)
+        app = QApplication.instance()
+        if app is not None:
+            app.installNativeEventFilter(self.hotkey)
+            app.aboutToQuit.connect(self._release_microphone)
 
         self.anim = QVariantAnimation(self)
         self.anim.setDuration(T.FADE_MS)
@@ -367,6 +407,19 @@ class Island(QWidget):
     pressValue = Property(float, _get_press_value, _set_press_value)
 
     # ------------------------------------------------------------------
+    #  Свойство анимации тумблера микрофона
+    # ------------------------------------------------------------------
+
+    def _get_mic_toggle(self) -> float:
+        return self._mic_toggle
+
+    def _set_mic_toggle(self, value: float) -> None:
+        self._mic_toggle = float(value)
+        self.update()
+
+    micToggle = Property(float, _get_mic_toggle, _set_mic_toggle)
+
+    # ------------------------------------------------------------------
     #  Геометрия и позиционирование
     # ------------------------------------------------------------------
 
@@ -385,12 +438,21 @@ class Island(QWidget):
         if geo.height() != height:
             self.setGeometry(geo.x(), geo.y(), geo.width(), height)
 
+    def _expanded_height(self) -> int:
+        """Высота развёрнутой панели — фиксированная 260×458."""
+        return int(T.EXPANDED_HEIGHT)
+
+    def _apply_height(self) -> None:
+        """Пересчитать высоту окна под текущее раскрытие панели."""
+        if not hasattr(self, "progress"):
+            return
+        collapsed = float(T.COLLAPSED_HEIGHT)
+        expanded = float(self._expanded_height())
+        self._set_height(int(round(collapsed + (expanded - collapsed) * self.progress)))
+
     def _on_anim(self, value) -> None:
         self.progress = float(value)
-        height = int(round(
-            T.COLLAPSED_HEIGHT + (T.EXPANDED_HEIGHT - T.COLLAPSED_HEIGHT) * self.progress
-        ))
-        self._set_height(height)
+        self._apply_height()
         self.update()
 
     # ------------------------------------------------------------------
@@ -537,6 +599,209 @@ class Island(QWidget):
         if self.disk_percent >= 70.0:
             return T.DISK_YELLOW
         return T.DISK_GREEN
+
+    # ------------------------------------------------------------------
+    #  Микрофон (v1.1)
+    # ------------------------------------------------------------------
+
+    def _mic_row_rect(self) -> QRectF:
+        """Постоянная строка «Микрофон [тумблер]» над разделителем меню."""
+        left = float(T.PANEL_MARGIN_X)
+        top = float(self.MIC_ROW_TOP)
+        return QRectF(left, top, self.width() - left * 2.0, T.MIC_ROW_H)
+
+    def _mic_toggle_rect(self) -> QRectF:
+        row = self._mic_row_rect()
+        x = row.right() - T.MIC_TOGGLE_W
+        y = row.center().y() - T.MIC_TOGGLE_H / 2.0
+        return QRectF(x, y, T.MIC_TOGGLE_W, T.MIC_TOGGLE_H)
+
+    def _mic_toggle_at(self, point: QPointF) -> bool:
+        if self.progress < 0.9:
+            return False
+        return self._mic_toggle_rect().adjusted(-4, -4, 4, 4).contains(point)
+
+    def _poll_microphone(self) -> None:
+        """Раз в секунду: какой процесс держит микрофон — для подписи."""
+        try:
+            holder = self.mic_watcher.holder()
+        except Exception:
+            holder = None
+        if holder == self.mic_holder:
+            return
+        self.mic_holder = holder
+        if not holder:
+            self.hover_mic_toggle = False
+        self.update()
+
+    def _animate_mic_toggle(self, target: float) -> None:
+        anim = self._toggle_anim
+        anim.stop()
+        anim.setStartValue(float(self._mic_toggle))
+        anim.setEndValue(float(target))
+        anim.start()
+
+    def _set_muted(self, muted: bool) -> None:
+        """Единая точка смены мьюта: тумблер, хоткей и settings.ini."""
+        muted = bool(muted)
+        if muted == self.mic_muted:
+            return
+        if not self.mic.set_muted(muted):
+            # Система не приняла (нет pycaw / устройство занято) — UI не врёт.
+            return
+        self.mic_muted = muted
+        self._animate_mic_toggle(0.0 if muted else 1.0)
+        self.settings.mic_muted = muted
+        self.settings.save()
+        self.update()
+
+    def _toggle_mute_hotkey(self) -> None:
+        self._set_muted(not self.mic_muted)
+
+    def _release_microphone(self) -> None:
+        self.hotkey.close()
+
+    def _draw_mic_glyph(
+        self,
+        painter: QPainter,
+        rect: QRectF,
+        muted: bool,
+        tint: str = T.TEXT_PRIMARY,
+    ) -> None:
+        """Иконка микрофона: капсула + дуга + ножка, без PNG."""
+        side = min(rect.width(), rect.height())
+        if side < 4.0:
+            return
+        x = rect.center().x() - side / 2.0
+        y = rect.top() + (rect.height() - side) / 2.0
+
+        painter.save()
+        pen = QPen(color(tint))
+        pen.setWidthF(1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+        cx = x + side / 2.0
+        # Капсула.
+        cap_w = side * 0.34
+        cap_h = side * 0.50
+        cap = QRectF(cx - cap_w / 2.0, y + side * 0.06, cap_w, cap_h)
+        painter.drawRoundedRect(cap, cap_w / 2.0, cap_w / 2.0)
+
+        # Дуга-подкова снизу.
+        radius = side * 0.33
+        arc_center = QPointF(cx, y + side * 0.42)
+        painter.drawArc(
+            QRectF(
+                arc_center.x() - radius,
+                arc_center.y() - radius,
+                radius * 2.0,
+                radius * 2.0,
+            ),
+            0,
+            -180 * 16,
+        )
+
+        # Ножка.
+        painter.drawLine(
+            QPointF(cx, arc_center.y() + radius),
+            QPointF(cx, y + side * 0.92),
+        )
+
+        # Перечёркивание для мьюта.
+        if muted:
+            painter.drawLine(
+                QPointF(x + side * 0.12, y + side * 0.88),
+                QPointF(x + side * 0.88, y + side * 0.12),
+            )
+        painter.restore()
+
+    def _draw_mic_toggle(self, painter: QPainter) -> None:
+        rect = self._mic_toggle_rect()
+        radius = rect.height() / 2.0
+
+        pill = QPainterPath()
+        pill.addRoundedRect(rect, radius, radius)
+        track = QColor(T.MIC_TOGGLE_TRACK)
+        if self.hover_mic_toggle:
+            track = track.lighter(118)
+        painter.fillPath(pill, track)
+
+        knob = float(T.MIC_TOGGLE_KNOB)
+        travel = rect.width() - knob - T.MIC_TOGGLE_PAD * 2.0
+        pos = rect.left() + T.MIC_TOGGLE_PAD + travel * self._mic_toggle
+        top = rect.top() + (rect.height() - knob) / 2.0
+
+        off = QColor(T.MIC_KNOB_OFF)
+        on = QColor(T.MIC_KNOB_ON)
+        t = max(0.0, min(1.0, self._mic_toggle))
+        knob_color = QColor(
+            int(off.red() + (on.red() - off.red()) * t),
+            int(off.green() + (on.green() - off.green()) * t),
+            int(off.blue() + (on.blue() - off.blue()) * t),
+        )
+
+        painter.save()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(knob_color)
+        painter.drawEllipse(QRectF(pos, top, knob, knob))
+        painter.restore()
+
+    def _draw_microphone(self, painter: QPainter) -> None:
+        row = self._mic_row_rect()
+        toggle = self._mic_toggle_rect()
+
+        painter.save()
+
+        # Иконка.
+        icon_side = float(T.MIC_ICON_SIZE)
+        icon_rect = QRectF(
+            row.left(),
+            row.center().y() - icon_side / 2.0,
+            icon_side,
+            icon_side,
+        )
+        self._draw_mic_glyph(painter, icon_rect, self.mic_muted)
+
+        # Подпись «Микрофон · процесс».
+        text_left = icon_rect.right() + 7.0
+        dot_space = T.MIC_DOT_SIZE + 10.0 if not self.mic_muted else 4.0
+        text_right = toggle.left() - dot_space
+        text = (
+            f"Микрофон · {self.mic_holder}"
+            if self.mic_holder
+            else "Микрофон"
+        )
+        text_font = font(T.FONT_SIZE_BODY, tracking=T.FONT_TRACKING_BODY)
+        metrics = QFontMetrics(text_font)
+        text = metrics.elidedText(
+            text, Qt.TextElideMode.ElideRight, int(max(12.0, text_right - text_left))
+        )
+        painter.setFont(text_font)
+        painter.setPen(QPen(color(T.TEXT_SECONDARY)))
+        painter.drawText(
+            QRectF(text_left, row.top(), text_right - text_left, row.height()),
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            text,
+        )
+
+        # Красная точка: только когда микрофон НЕ замьючен.
+        if not self.mic_muted:
+            dot_size = float(T.MIC_DOT_SIZE)
+            dot = QRectF(
+                toggle.left() - dot_size - 6.0,
+                row.center().y() - dot_size / 2.0,
+                dot_size,
+                dot_size,
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color(T.MIC_DOT_COLOR))
+            painter.drawEllipse(dot)
+
+        self._draw_mic_toggle(painter)
+        painter.restore()
 
     # ------------------------------------------------------------------
     #  Метрики
@@ -814,7 +1079,8 @@ class Island(QWidget):
                 quick = self._quick_at(point)
                 disk = self._disk_at(point)
                 gear = self._gear_at(point)
-                state = (app_index, plus, row, quick, disk, gear)
+                mic_toggle = self._mic_toggle_at(point)
+                state = (app_index, plus, row, quick, disk, gear, mic_toggle)
                 if state != (
                     self.hover_app,
                     self.hover_plus,
@@ -822,6 +1088,7 @@ class Island(QWidget):
                     self.hover_quick,
                     self.hover_disk,
                     self.hover_gear,
+                    self.hover_mic_toggle,
                 ):
                     self.hover_app = app_index
                     self.hover_plus = plus
@@ -829,8 +1096,9 @@ class Island(QWidget):
                     self.hover_quick = quick
                     self.hover_disk = disk
                     self.hover_gear = gear
+                    self.hover_mic_toggle = mic_toggle
                     self.update()
-                self._set_pointer_cursor(quick >= 0 or gear)
+                self._set_pointer_cursor(quick >= 0 or gear or mic_toggle)
             else:
                 self._set_pointer_cursor(False)
         else:
@@ -846,6 +1114,7 @@ class Island(QWidget):
                 self.hover_quick = -1
                 self.hover_disk = False
                 self.hover_gear = False
+                self.hover_mic_toggle = False
                 self._animate_to(0.0)
         self.update()
 
@@ -975,6 +1244,8 @@ class Island(QWidget):
                 quick_index = self._quick_at(event.position())
                 if self._gear_at(event.position()):
                     self._open_time_editor()
+                elif self._mic_toggle_at(event.position()):
+                    self._set_muted(not self.mic_muted)
                 elif plus:
                     self._add_app()
                 elif app_index >= 0:
@@ -1021,9 +1292,10 @@ class Island(QWidget):
         self._pos_saved = self.frameGeometry().topLeft()
 
     def _menu_row_at(self, y: float) -> int:
-        if self.progress < 0.9 or y < self.MENU_TOP:
+        top = self.MENU_TOP
+        if self.progress < 0.9 or y < top:
             return -1
-        row = int((y - self.MENU_TOP) // self.MENU_ROW_H)
+        row = int((y - top) // self.MENU_ROW_H)
         return row if 0 <= row < 4 else -1
 
     def _click_row(self, row: int) -> None:
@@ -1194,6 +1466,20 @@ class Island(QWidget):
             color(T.DIVIDER_COLOR, T.COLLAPSED_CLOCK_DIVIDER_ALPHA),
         )
 
+        # Мини-иконка микрофона перед временем: перечёркнута, если замьючен.
+        icon_side = float(T.MIC_MIN_ICON)
+        self._draw_mic_glyph(
+            painter,
+            QRectF(
+                divider_x + 1.0,
+                y - icon_side / 2.0,
+                icon_side,
+                icon_side,
+            ),
+            self.mic_muted,
+            T.TEXT_SECONDARY if self.mic_muted else T.TEXT_PRIMARY,
+        )
+
         # Время по правому краю, по вертикальному центру.
         painter.setFont(clock_font)
         painter.setPen(QPen(color(T.TEXT_PRIMARY)))
@@ -1283,7 +1569,10 @@ class Island(QWidget):
         self._draw_quick(painter, left, inner)
         self._draw_disk(painter, left, inner)
 
-        # Разделитель над меню.
+        # Постоянная строка микрофона над меню.
+        self._draw_microphone(painter)
+
+        # Разделитель над меню, под строкой микрофона.
         painter.fillRect(
             QRectF(left, self.MENU_DIVIDER_TOP, inner, 1),
             color(T.DIVIDER_COLOR, T.DIVIDER_ALPHA),
@@ -1369,9 +1658,15 @@ class Island(QWidget):
 
         dpr = self.devicePixelRatioF()
         box = float(T.QUICK_ICON_SIZE)
-        icon = self._icons.folder(int(box), dpr)
+        folder = self._icons.folder(int(box), dpr)
 
-        for index, (label, _) in enumerate(QUICK_ITEMS):
+        for index, (label, target) in enumerate(QUICK_ITEMS):
+            # У exe-строк (диспетчер задач) своя иконка, у путей — папка.
+            icon = (
+                self._icons.pixmap(target, int(box), dpr)
+                if target.lower().endswith(".exe")
+                else folder
+            )
             top = self.QUICK_TOP + index * self.QUICK_ROW_H
             progress = self._press_factor(("quick", index))
             hovered = index == self.hover_quick
