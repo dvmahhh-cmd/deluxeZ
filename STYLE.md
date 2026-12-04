@@ -40,6 +40,11 @@ All painting lives in `ui.py` and uses QPainter only.
 
 - Expand/collapse: `FADE_MS`, OutCubic; width and height interpolate with
   progress around a fixed horizontal center (`Island._center_x`).
+- Expand is click-only: a left click on the collapsed capsule opens the panel
+  (`mouseReleaseEvent`, move < 4 px). Hover never expands — a stray cursor
+  pass must not pop the window over a game. Hover only highlights rows of an
+  already-open panel and shows a pointing hand on the capsule.
+- Collapse stays automatic: pointer away for `AUTO_COLLAPSE_DELAY_MS`.
 - Press effect: 55 ms down / 190 ms OutBack up, scale 0.93 + 1.5 px offset.
 - Mic toggle knob: 180 ms OutBack; white knob right = mic live,
   `#3a3a3e` knob left = muted.
@@ -47,9 +52,13 @@ All painting lives in `ui.py` and uses QPainter only.
 
 ## Layout grid (expanded, px from panel top)
 
-- Metrics 38 (+24/row) · apps 144 · quick access 224 (+24/row, 6 rows) ·
-  disk bar 376 / disk text 386 · mic row 402 · divider 422 · menu 427 (+18/row).
-- Side margins 18 px; hover/press highlights extend 6 px beyond the text.
+- Two columns of 240 px each: side margins 18 px, `COLUMN_GAP` 24 px.
+  Header (title, gear, clock) spans the full inner width.
+- Left column: metrics 38 (+24/row) · divider 138 · apps 144 · divider 204 ·
+  disk bar 214 / disk text 224 · mic row 258.
+- Right column: «Быстрый доступ» caption 38 · rows 56 (+24/row, 6 rows) ·
+  divider 210 · menu 215 (+18/row, 4 rows).
+- Hover/press highlights extend 6 px beyond the text of their column.
 
 ## Rules for new rows and sections
 

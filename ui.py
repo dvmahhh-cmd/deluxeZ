@@ -1126,8 +1126,9 @@ class Island(QWidget):
 
         if inside:
             self._left_at = None
-            if self.progress < 1.0 and self.anim.state() != QVariantAnimation.State.Running:
-                self._animate_to(1.0)
+            # Раскрытие — только по клику (см. mouseReleaseEvent): наведение
+            # не должно раскрывать панель в важный момент. Курсор-рука на
+            # капсуле подсказывает, что по ней можно нажать.
             if self.progress > 0.5:
                 app_index, plus = self._app_at(point)
                 row = self._menu_row_at(point)
@@ -1155,7 +1156,7 @@ class Island(QWidget):
                     self.update()
                 self._set_pointer_cursor(quick >= 0 or gear or mic_toggle)
             else:
-                self._set_pointer_cursor(False)
+                self._set_pointer_cursor(True)
         else:
             self._set_pointer_cursor(False)
             if self.progress > 0.5 and self._left_at is None:
@@ -1296,7 +1297,12 @@ class Island(QWidget):
             if self._press_element is not None:
                 self._animate_press(0.0, T.PRESS_UP_MS, QEasingCurve.Type.OutBack)
 
-            if moved < 4 and self.progress > 0.9:
+            if moved < 4 and self.progress < 0.9:
+                # Клик по свёрнутой (или сворачивающейся) капсуле раскрывает
+                # панель. Наведение больше не раскрывает: случайный пролёт
+                # курсора не должен выводить окно поверх игры в важный момент.
+                self._animate_to(1.0)
+            elif moved < 4 and self.progress >= 0.9:
                 app_index, plus = self._app_at(event.position())
                 quick_index = self._quick_at(event.position())
                 if self._gear_at(event.position()):
