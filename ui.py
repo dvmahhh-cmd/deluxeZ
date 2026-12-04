@@ -62,6 +62,7 @@ from settings import (
     normalize_time,
     set_autostart,
 )
+from volume_slider import VolumeSlider
 from zdelux_terminal import (
     TERMINAL_TARGET,
     ZdeluxTerminalWindow,
@@ -263,9 +264,10 @@ class Island(QWidget):
     QUICK_CAPTION_TOP = 38      # заголовок «Быстрый доступ» (правая колонка)
     QUICK_TOP = 56              # первая строка быстрых путей
     QUICK_ROW_H = 28
-    DISK_DIVIDER_TOP = 228      # разделитель над блоком диска (правая колонка)
-    DISK_TOP = 236              # полоса заполненности диска
-    DISK_TEXT_TOP = 246         # подпись «… ГБ свободно / … ГБ»
+    VOL_ROW_TOP = 228           # линейка громкости (после строки «Терминал»)
+    DISK_DIVIDER_TOP = 264      # разделитель над блоком диска (правая колонка)
+    DISK_TOP = 272              # полоса заполненности диска
+    DISK_TEXT_TOP = 282         # подпись «… ГБ свободно / … ГБ»
 
     def __init__(self, sampler: Sampler) -> None:
         super().__init__(None)
@@ -364,6 +366,12 @@ class Island(QWidget):
             app.installNativeEventFilter(self.term_hotkey)
             app.aboutToQuit.connect(self._shutdown_terminal)
 
+        # Линейка громкости — настоящий дочерний QWidget правой колонки
+        # (строка сразу после «Терминала»). Видна только на раскрытой
+        # панели; левую колонку и прочие виджеты не затрагивает.
+        self.volume_slider = VolumeSlider(self, self.settings)
+        self.volume_slider.hide()
+
         self.anim = QVariantAnimation(self)
         self.anim.setDuration(T.FADE_MS)
         self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -418,6 +426,19 @@ class Island(QWidget):
         height = T.COLLAPSED_HEIGHT + (T.EXPANDED_HEIGHT - T.COLLAPSED_HEIGHT) * p
         x = int(round(self._center_x - width / 2.0))
         self.setGeometry(x, self.geometry().y(), int(round(width)), int(round(height)))
+
+        # Дочерний слайдер громкости: ставим в правую колонку и
+        # показываем только когда панель полностью раскрыта, чтобы он
+        # не «всплывал» поверх капсулы во время анимации.
+        if p >= 0.999:
+            _, right, col_w = self._columns()
+            self.volume_slider.setGeometry(
+                int(round(right)), self.VOL_ROW_TOP, int(round(col_w)), T.VOL_ROW_H
+            )
+            self.volume_slider.show()
+            self.volume_slider.raise_()
+        elif self.volume_slider.isVisible():
+            self.volume_slider.hide()
 
     def _on_anim(self, value) -> None:
         self.progress = float(value)

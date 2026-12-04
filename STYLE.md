@@ -6,7 +6,7 @@ All painting lives in `ui.py` and uses QPainter only.
 ## Window
 
 - Frameless tool window, always on top, translucent background.
-- Collapsed capsule 260×48 (pill, radius 24); expanded panel 540×276 in two
+- Collapsed capsule 260×48 (pill, radius 24); expanded panel 540×312 in two
   columns, radius 24. Expand/collapse grows the window sideways from its
   horizontal center, so the capsule never shifts on screen.
 - High-DPI: antialiasing + text antialiasing + smooth pixmap transform on
@@ -54,7 +54,11 @@ All painting lives in `ui.py` and uses QPainter only.
 - Left column: metrics 38 (+24/row) · divider 136 · apps 140 · tooltip 178 ·
   divider 199 · menu 203 (+16/row, 4 rows).
 - Right column: «Быстрый доступ» caption 38 · rows 56 (+28/row, 6 rows) ·
-  divider 228 · disk bar 236 / disk text 246.
+  volume slider 228 (32 px row) · divider 264 · disk bar 272 / disk text 282.
+- Volume slider is a child `QWidget` (`volume_slider.py`): track pill
+  `#2A2A30` 6 px, gradient fill `#A78BFA` → `#EF4444` above 80%, knob
+  `#E0E0E0` 12 px with shadow, «🔊 N%» label right. Drag/click/wheel ±5%.
+  Persisted as `last_volume` in settings.ini.
 - Hover/press highlights extend 6 px beyond the text of their column.
 
 ## Rules for new rows and sections
