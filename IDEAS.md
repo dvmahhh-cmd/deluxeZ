@@ -12,21 +12,23 @@
 - Draggable capsule
 
 ## v1.1 (In Progress 🚧)
-### 1. Contextual Mic Control / Call HUD
-- **Pain:** Hating to alt-tab out of games to mute mic during calls.
-- **Feature:** Global hotkey Ctrl+Alt+M + contextual UI section (appears ONLY when mic is active).
-- **Tech:** pycaw, win32api, Registry ConsentStore polling.
-
-### 2. Smart Screenshot Mode
+### 1. Smart Screenshot Mode
 - **Pain:** Panel overlaps screen in screenshots for README/demos.
 - **Feature:** Hotkey Ctrl+Alt+S + checkbox "Hide panel on screenshot".
 - **Tech:** subprocess(ms-screenclip:), QTimer fade logic.
 
-### 3. Zdelux Terminal (Custom PowerShell Wrapper)
+### 2. Zdelux Terminal (Custom PowerShell Wrapper)
 - **Pain:** Ugly system terminal breaks immersion; need powerful CLI without alt-tabbing.
 - **Feature:** Embedded terminal widget using PowerShell backend, branded as "Zdelux Terminal".
 - **UI:** Dark graphite bg, monospace font, purple prompt (❯), no system chrome.
 - **Tech:** QPlainTextEdit + subprocess.Popen(powershell) + custom styling.
+
+## Отменено / Не подошло ❌
+### Contextual Mic Control / Call HUD
+- **Pain:** Hating to alt-tab out of games to mute mic during calls.
+- **Feature:** Global hotkey Ctrl+Alt+M + contextual UI section (appears ONLY when mic is active).
+- **Tech:** pycaw, win32api, Registry ConsentStore polling.
+- **Почему отменено:** UI создавал визуальный шум, нарушал минимализм интерфейса.
 
 ## Future / Inbox 💡
 - Now Playing (current track display)

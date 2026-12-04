@@ -55,7 +55,6 @@ class Settings:
     accent: str = "#ffffff"    # оставлено для совместимости со старым файлом
     favorites: list[str] = field(default_factory=list)   # пути к приложениям
     custom_time: str = ""      # ручное время «HH:mm»; пусто — системное
-    mic_muted: bool = False    # последнее состояние мьюта микрофона
     # История команд Zdelux Terminal (последняя — самая свежая).
     terminal_history: list[str] = field(default_factory=list)
 
@@ -85,10 +84,6 @@ class Settings:
                         s.accent = value
                     elif key == "custom_time":
                         s.custom_time = normalize_time(value) or ""
-                    elif key == "mic_muted":
-                        s.mic_muted = value.strip().lower() in (
-                            "1", "true", "yes", "on"
-                        )
                     elif key == "term_history":
                         # История терминала: одна команда на строку файла.
                         if value:
@@ -146,13 +141,11 @@ class Settings:
                 "# interval - период обновления, мс (300-5000)",
                 "# opacity  - прозрачность окна, 0.3 .. 1.0",
                 "# custom_time - ручное время HH:mm; нет строки — системное",
-                "# mic_muted - микрофон замьючен: 1/0",
                 "# app      - любимое приложение, можно несколько строк",
                 "",
                 f"interval={self.interval}",
                 f"opacity={self.opacity:g}",
                 f"accent={self.accent}",
-                f"mic_muted={1 if self.mic_muted else 0}",
             ]
             if self.custom_time:
                 lines.append(f"custom_time={self.custom_time}")
