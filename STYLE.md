@@ -6,7 +6,9 @@ All painting lives in `ui.py` and uses QPainter only.
 ## Window
 
 - Frameless tool window, always on top, translucent background.
-- Collapsed capsule 260×48 (pill, radius 24); expanded panel 260×506, radius 24.
+- Collapsed capsule 260×48 (pill, radius 24); expanded panel 540×300 in two
+  columns, radius 24. Expand/collapse grows the window sideways from its
+  horizontal center, so the capsule never shifts on screen.
 - High-DPI: antialiasing + text antialiasing + smooth pixmap transform on
   every paint; shell icons fetched at 256 px and downscaled, never upscaled.
 
@@ -36,7 +38,8 @@ All painting lives in `ui.py` and uses QPainter only.
 
 ## Motion
 
-- Expand/collapse: `FADE_MS`, OutCubic; height interpolates with progress.
+- Expand/collapse: `FADE_MS`, OutCubic; width and height interpolate with
+  progress around a fixed horizontal center (`Island._center_x`).
 - Press effect: 55 ms down / 190 ms OutBack up, scale 0.93 + 1.5 px offset.
 - Mic toggle knob: 180 ms OutBack; white knob right = mic live,
   `#3a3a3e` knob left = muted.

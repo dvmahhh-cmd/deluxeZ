@@ -249,21 +249,24 @@ class _TimeLineEdit(QLineEdit):
 
 class Island(QWidget):
     # Геометрия развёрнутой панели (внутренние координаты, px).
-    MIC_ROW_TOP = 402           # постоянная строка микрофона над меню
-    MENU_TOP = 427              # меню ниже строки микрофона и разделителя
+    # Панель широкая, в две колонки:
+    #   левая  — метрики, приложения, диск C:, микрофон;
+    #   правая — «Быстрый доступ» и меню настроек.
+    MIC_ROW_TOP = 258           # постоянная строка микрофона (левая колонка)
+    MENU_DIVIDER_TOP = 210      # разделитель над меню (правая колонка)
+    MENU_TOP = 215              # меню настроек (правая колонка)
     MENU_ROW_H = 18
     METRICS_TOP = 38
     METRIC_ROW_H = 24
     APPS_TOP = 144              # верх ряда любимых приложений
     APPS_DIVIDER_TOP = 138      # разделитель под метриками
     TOOLTIP_TOP = 182           # строка тултипа под иконками
-    QUICK_DIVIDER_TOP = 204     # разделитель над «Быстрым доступом»
-    QUICK_CAPTION_TOP = 208     # заголовок «Быстрый доступ»
-    QUICK_TOP = 224             # первая строка быстрых путей
+    DISK_DIVIDER_TOP = 204      # разделитель над блоком диска
+    QUICK_CAPTION_TOP = 38      # заголовок «Быстрый доступ» (правая колонка)
+    QUICK_TOP = 56              # первая строка быстрых путей
     QUICK_ROW_H = 24
-    DISK_TOP = 376              # полоса заполненности диска
-    DISK_TEXT_TOP = 386         # подпись «… ГБ свободно / … ГБ»
-    MENU_DIVIDER_TOP = 422      # разделитель над меню, под строкой микрофона
+    DISK_TOP = 214              # полоса заполненности диска
+    DISK_TEXT_TOP = 224         # подпись «… ГБ свободно / … ГБ»
 
     def __init__(self, sampler: Sampler) -> None:
         super().__init__(None)
@@ -446,29 +449,47 @@ class Island(QWidget):
         height = T.EXPANDED_HEIGHT if expanded else T.COLLAPSED_HEIGHT
         x = screen.left() + (screen.width() - width) // 2
         y = screen.top() + 1
+        # Горизонтальный центр капсулы — якорь: панель растёт в ширину
+        # симметрично от него, поэтому окно при раскрытии не «съезжает».
+        self._center_x = float(x + width / 2.0)
         return QRect(x, y, width, height)
 
-    def _set_height(self, height: int) -> None:
-        geo = self.geometry()
-        if geo.height() != height:
-            self.setGeometry(geo.x(), geo.y(), geo.width(), height)
-
-    def _expanded_height(self) -> int:
-        """Высота развёрнутой панели — фиксированная 260×458."""
-        return int(T.EXPANDED_HEIGHT)
-
-    def _apply_height(self) -> None:
-        """Пересчитать высоту окна под текущее раскрытие панели."""
+    def _apply_geometry(self) -> None:
+        """Пересчитать размер окна: панель растёт В ШИРИНУ и в высоту
+        одновременно, горизонтальный центр остаётся на месте."""
         if not hasattr(self, "progress"):
             return
-        collapsed = float(T.COLLAPSED_HEIGHT)
-        expanded = float(self._expanded_height())
-        self._set_height(int(round(collapsed + (expanded - collapsed) * self.progress)))
+        p = self.progress
+        width = T.COLLAPSED_WIDTH + (T.EXPANDED_WIDTH - T.COLLAPSED_WIDTH) * p
+        height = T.COLLAPSED_HEIGHT + (T.EXPANDED_HEIGHT - T.COLLAPSED_HEIGHT) * p
+        x = int(round(self._center_x - width / 2.0))
+        self.setGeometry(x, self.geometry().y(), int(round(width)), int(round(height)))
 
     def _on_anim(self, value) -> None:
         self.progress = float(value)
-        self._apply_height()
+        self._apply_geometry()
         self.update()
+
+    # ------------------------------------------------------------------
+    #  Две колонки развёрнутой панели
+    # ------------------------------------------------------------------
+
+    def _columns(self) -> tuple[float, float, float]:
+        """(x левой колонки, x правой колонки, ширина колонки) для текущей ширины окна."""
+        left = float(T.PANEL_MARGIN_X)
+        inner = float(self.width()) - left * 2.0
+        col_w = (inner - float(T.COLUMN_GAP)) / 2.0
+        return left, left + col_w + float(T.COLUMN_GAP), col_w
+
+    def _left_column(self) -> tuple[float, float]:
+        """(x, ширина) левой колонки: метрики, приложения, диск, микрофон."""
+        left, _, col_w = self._columns()
+        return left, col_w
+
+    def _right_column(self) -> tuple[float, float]:
+        """(x, ширина) правой колонки: «Быстрый доступ» и меню настроек."""
+        _, right, col_w = self._columns()
+        return right, col_w
 
     # ------------------------------------------------------------------
     #  Любимые приложения
@@ -483,9 +504,9 @@ class Island(QWidget):
 
         Пока приложений мало, иконка ровно 36 px. Если их много — ряд
         аккуратно сжимается до 24 px, чтобы всё влезло без прокрутки.
+        Ряд живёт в левой колонке широкой панели.
         """
-        left = float(T.PANEL_MARGIN_X)
-        inner = float(self.width()) - left * 2.0
+        left, inner = self._left_column()
         count = len(self.favorites) + 1          # последний — «＋»
         gap = float(T.APP_GAP)
 
@@ -561,12 +582,13 @@ class Island(QWidget):
     # ------------------------------------------------------------------
 
     def _quick_rects(self) -> list[QRectF]:
-        """Строки списка быстрых путей (для наведения и кликов)."""
-        left = float(T.PANEL_MARGIN_X)
-        width = float(self.width()) - left * 2.0
+        """Строки списка быстрых путей (для наведения и кликов).
+
+        Список живёт в правой колонке широкой панели."""
+        left, inner = self._right_column()
         return [
             QRectF(left - 6.0, self.QUICK_TOP + i * self.QUICK_ROW_H,
-                   width + 12.0, self.QUICK_ROW_H)
+                   inner + 12.0, self.QUICK_ROW_H)
             for i in range(len(QUICK_ITEMS))
         ]
 
@@ -590,11 +612,12 @@ class Island(QWidget):
             pass
 
     def _disk_rect(self) -> QRectF:
-        left = float(T.PANEL_MARGIN_X)
+        """Полоса заполненности диска C: — в левой колонке."""
+        left, inner = self._left_column()
         return QRectF(
             left,
             float(self.DISK_TOP),
-            float(self.width()) - left * 2.0,
+            inner,
             float(T.DISK_BAR_HEIGHT),
         )
 
@@ -625,10 +648,10 @@ class Island(QWidget):
     # ------------------------------------------------------------------
 
     def _mic_row_rect(self) -> QRectF:
-        """Постоянная строка «Микрофон [тумблер]» над разделителем меню."""
-        left = float(T.PANEL_MARGIN_X)
+        """Постоянная строка «Микрофон [тумблер]» — низ левой колонки."""
+        left, inner = self._left_column()
         top = float(self.MIC_ROW_TOP)
-        return QRectF(left, top, self.width() - left * 2.0, T.MIC_ROW_H)
+        return QRectF(left, top, inner, T.MIC_ROW_H)
 
     def _mic_toggle_rect(self) -> QRectF:
         row = self._mic_row_rect()
@@ -1107,7 +1130,7 @@ class Island(QWidget):
                 self._animate_to(1.0)
             if self.progress > 0.5:
                 app_index, plus = self._app_at(point)
-                row = self._menu_row_at(pos.y())
+                row = self._menu_row_at(point)
                 quick = self._quick_at(point)
                 disk = self._disk_at(point)
                 gear = self._gear_at(point)
@@ -1223,7 +1246,7 @@ class Island(QWidget):
         quick = self._quick_at(point)
         if quick >= 0:
             return ("quick", quick)
-        row = self._menu_row_at(point.y())
+        row = self._menu_row_at(point)
         if row >= 0:
             return ("row", row)
         return None
@@ -1257,6 +1280,8 @@ class Island(QWidget):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._dragging:
             self.move(event.globalPosition().toPoint() - self._drag_offset)
+            # Якорь раскрытия едет вместе с окном, иначе панель «прыгнет».
+            self._center_x = self.frameGeometry().center().x()
             event.accept()
         else:
             super().mouseMoveEvent(event)
@@ -1285,7 +1310,7 @@ class Island(QWidget):
                 elif quick_index >= 0:
                     self._open_quick(quick_index)
                 else:
-                    self._click_row(self._menu_row_at(event.position().y()))
+                    self._click_row(self._menu_row_at(event.position()))
             elif moved >= 4:
                 self._remember_position()
             event.accept()
@@ -1321,13 +1346,21 @@ class Island(QWidget):
             self._remove_app(index)
 
     def _remember_position(self) -> None:
-        self._pos_saved = self.frameGeometry().topLeft()
+        geo = self.frameGeometry()
+        self._pos_saved = geo.topLeft()
+        # Якорь раскрытия — горизонтальный центр окна: после перетаскивания
+        # панель должна расти в ширину от нового места, а не от старого.
+        self._center_x = float(geo.center().x())
 
-    def _menu_row_at(self, y: float) -> int:
+    def _menu_row_at(self, point: QPointF) -> int:
+        """Строка меню настроек под курсором; меню живёт в правой колонке."""
         top = self.MENU_TOP
-        if self.progress < 0.9 or y < top:
+        if self.progress < 0.9 or point.y() < top:
             return -1
-        row = int((y - top) // self.MENU_ROW_H)
+        right_x, right_inner = self._right_column()
+        if not (right_x - 6.0 <= point.x() <= right_x + right_inner + 6.0):
+            return -1
+        row = int((point.y() - top) // self.MENU_ROW_H)
         return row if 0 <= row < 4 else -1
 
     def _click_row(self, row: int) -> None:
@@ -1419,9 +1452,12 @@ class Island(QWidget):
 
     def _draw_collapsed(self, painter: QPainter) -> None:
         m = self.metrics
+        # Капсула всегда 260 px и центрирована в окне: при раскрытии окно
+        # растёт в ширину, а свёрнутый вид угасает на своём месте.
         y = T.COLLAPSED_HEIGHT / 2.0
-        left = float(T.COLLAPSED_MARGIN_X)
-        right = float(self.width()) - left
+        offset = (float(self.width()) - float(T.COLLAPSED_WIDTH)) / 2.0
+        left = offset + float(T.COLLAPSED_MARGIN_X)
+        right = offset + float(T.COLLAPSED_WIDTH) - T.COLLAPSED_MARGIN_X
 
         # Часы: тот же шрифт, что у цифр метрик, по правому краю.
         clock_font = font(T.COLLAPSED_VALUE_SIZE, bold=True)
@@ -1525,9 +1561,10 @@ class Island(QWidget):
 
     def _draw_expanded(self, painter: QPainter) -> None:
         m = self.metrics
-        left = T.PANEL_MARGIN_X
-        right = self.width() - T.PANEL_MARGIN_X
-        inner = right - left
+        # Заголовок — на всю ширину панели, контент — в две колонки.
+        left = float(T.PANEL_MARGIN_X)
+        inner = float(self.width()) - left * 2.0
+        l_col, r_col, col_w = self._columns()
 
         # Заголовок, шестерёнка ручного времени и часы.
         if not self._editing:
@@ -1568,49 +1605,47 @@ class Island(QWidget):
             )
             painter.setPen(QPen(color(T.TEXT_SECONDARY)))
             painter.drawText(
-                QRectF(left, top, inner * 0.5, 18),
+                QRectF(l_col, top, col_w * 0.5, 18),
                 int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                 label,
             )
             painter.setFont(font(T.FONT_SIZE_VALUE, bold=True))
             painter.setPen(QPen(color(T.TEXT_PRIMARY if ok else T.TEXT_SECONDARY)))
             painter.drawText(
-                QRectF(left + inner * 0.4, top, inner * 0.6, 18),
+                QRectF(l_col + col_w * 0.4, top, col_w * 0.6, 18),
                 int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                 value,
             )
             self._draw_bar(
                 painter,
-                QRectF(left, top + 18.5, inner, T.BAR_HEIGHT),
+                QRectF(l_col, top + 18.5, col_w, T.BAR_HEIGHT),
                 level,
                 ok,
             )
 
-        # Разделитель под метриками и ряд любимых приложений.
+        # Разделитель под метриками и ряд любимых приложений (левая колонка).
         painter.fillRect(
-            QRectF(left, self.APPS_DIVIDER_TOP, inner, 1),
+            QRectF(l_col, self.APPS_DIVIDER_TOP, col_w, 1),
             color(T.DIVIDER_COLOR, T.DIVIDER_ALPHA),
         )
         self._draw_apps(painter)
 
-        # Быстрый доступ и индикатор диска C:.
+        # Низ левой колонки: разделитель, диск C: и строка микрофона.
         painter.fillRect(
-            QRectF(left, self.QUICK_DIVIDER_TOP, inner, 1),
+            QRectF(l_col, self.DISK_DIVIDER_TOP, col_w, 1),
             color(T.DIVIDER_COLOR, T.DIVIDER_ALPHA),
         )
-        self._draw_quick(painter, left, inner)
-        self._draw_disk(painter, left, inner)
-
-        # Постоянная строка микрофона над меню.
+        self._draw_disk(painter, l_col, col_w)
         self._draw_microphone(painter)
 
-        # Разделитель над меню, под строкой микрофона.
+        # Правая колонка: «Быстрый доступ», разделитель и меню настроек.
+        self._draw_quick(painter, r_col, col_w)
         painter.fillRect(
-            QRectF(left, self.MENU_DIVIDER_TOP, inner, 1),
+            QRectF(r_col, self.MENU_DIVIDER_TOP, col_w, 1),
             color(T.DIVIDER_COLOR, T.DIVIDER_ALPHA),
         )
+        self._draw_menu(painter, r_col, col_w)
 
-        self._draw_menu(painter, left, inner)
         self._draw_tooltip(painter)
 
     def _draw_apps(self, painter: QPainter) -> None:
@@ -1838,11 +1873,12 @@ class Island(QWidget):
             return
 
         if self.hover_disk and self.disk_percent > T.DISK_WARN_PERCENT:
-            # Мало места: подсказка над полосой диска, поверх последней строки.
+            # Мало места: подсказка над полосой диска (диск — в левой колонке).
             text = "Мало свободного места"
             metrics = QFontMetrics(font(T.FONT_SIZE_SMALL))
             width = float(metrics.horizontalAdvance(text) + 16)
-            left = (self.width() - width) / 2.0
+            col_left, col_inner = self._left_column()
+            left = col_left + (col_inner - width) / 2.0
             top = float(self.DISK_TOP - T.TOOLTIP_HEIGHT - 4)
         else:
             text = self._tooltip_text()
